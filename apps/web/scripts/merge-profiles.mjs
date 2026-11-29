@@ -32,9 +32,19 @@ const args = parseArgs(process.argv.slice(2));
 
 const lines = readFileSync(args.in, "utf8").split("\n").filter((line) => line.trim().length > 0);
 const submissions = [];
+const seenHashes = new Set();
+let duplicates = 0;
 for (const line of lines) {
   try {
-    submissions.push(JSON.parse(line));
+    const entry = JSON.parse(line);
+    // 同一个人反复保存会产生相同 contentHash：只算一次，避免“重复提交”被当成多人确认
+    const hash = typeof entry?.contentHash === "string" ? entry.contentHash : "";
+    if (hash && seenHashes.has(hash)) {
+      duplicates += 1;
+      continue;
+    }
+    if (hash) seenHashes.add(hash);
+    submissions.push(entry);
   } catch {
     // 坏行直接跳过
   }
@@ -52,6 +62,7 @@ writeFileSync(args.out, `${JSON.stringify(output, null, 2)}\n`, "utf8");
 
 console.log(JSON.stringify({
   submissions: result.stats.submissions,
+  duplicatesIgnored: duplicates,
   invalid: result.stats.invalid,
   identities: result.stats.identities,
   verified: result.stats.verified,

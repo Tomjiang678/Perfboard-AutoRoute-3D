@@ -163,6 +163,8 @@ def write_json(path: str, payload: dict) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
+        # mkstemp 建出来的是 600，nginx（www-data）读不了；必须显式放开
+        os.chmod(temporary, 0o644)
         os.replace(temporary, path)
     except BaseException:
         if os.path.exists(temporary):

@@ -14,7 +14,9 @@
     "preview": "vite preview --host 127.0.0.1",
     "electron": "npm run build && electron .",
     "predist:win": "node scripts/ensure-app-closed.mjs",
-    "dist:win": "npm run build && electron-builder --win dir",
+    "dist:win": "npm run build && electron-builder --win dir && node scripts/package-download.mjs",
+    "package:download": "node scripts/package-download.mjs",
+    "release:win": "npm run dist:win && npm --prefix ../site run build",
     "dist:linux": "npm run build && electron-builder --linux",
     "dist:linux:dir": "npm run build && electron-builder --linux dir",
     "dist:linux:tar": "npm run build && electron-builder --linux tar.gz"

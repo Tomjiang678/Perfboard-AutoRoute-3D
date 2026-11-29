@@ -1,7 +1,14 @@
+export interface PinDraftManualRow {
+  name: string;
+  physical: string;
+}
+
 export interface PinDraft {
   pinCount: string;
   mapping: Record<string, string>;
   bindings: Record<string, string>;
+  /** 手填的「脚名 + 脚号」，网表报告里没有的脚也能补 */
+  manual?: PinDraftManualRow[];
 }
 
 import { STORAGE_KEYS } from "../../storage/storageKeys.ts";
@@ -53,5 +60,6 @@ function isDraft(value: unknown): value is PinDraft {
   const record = value as Partial<PinDraft>;
   return typeof record.pinCount === "string" &&
     Boolean(record.mapping) && typeof record.mapping === "object" &&
-    Boolean(record.bindings) && typeof record.bindings === "object";
+    Boolean(record.bindings) && typeof record.bindings === "object" &&
+    (record.manual === undefined || Array.isArray(record.manual));
 }

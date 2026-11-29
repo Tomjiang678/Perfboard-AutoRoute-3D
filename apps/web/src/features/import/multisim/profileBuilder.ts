@@ -1,4 +1,4 @@
-﻿import type { PinProfile, PinProfilePin } from "../../../types/project.ts";
+import type { PinProfile, PinProfilePin } from "../../../types/project.ts";
 
 export interface ProfileDraft {
   pinCount: number;

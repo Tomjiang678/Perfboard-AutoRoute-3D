@@ -3,10 +3,10 @@ import { X } from "lucide-react";
 import type { ImportState, PinProfile } from "../types/project.ts";
 import { collectPendingParts, profilePart, type PendingLogicalPin, type PendingPart } from "../features/import/multisim/pending.ts";
 import { loadProfileLibrary } from "../features/import/multisim/library.ts";
-import { identityKey } from "../features/import/multisim/profile.ts";
+import { identityKey, isSharedPowerPinName } from "../features/import/multisim/profile.ts";
 import { suggestPinCountFromPackage } from "../features/import/pinCount.ts";
 import { buildProfile, isDraftValid } from "../features/import/multisim/profileBuilder.ts";
-import { clearPinDraft, loadPinDraft, savePinDraft } from "../features/import/multisim/draftStore.ts";
+import { clearPinDraft, loadPinDraft, savePinDraft, type PinDraftManualRow } from "../features/import/multisim/draftStore.ts";
 import { useDialogDrag } from "./useDialogDrag.ts";
 
 interface PinProfilesDialogProps {
@@ -22,6 +22,7 @@ interface Draft {
   pinCount: string;
   mapping: Record<string, string>;
   bindings: Record<string, string>;
+  manual: PinDraftManualRow[];
 }
 
 /**
@@ -67,6 +68,14 @@ export function PinProfilesDialog({ importState, projectId, focusKey, onSave, on
       const physical = Number(draft.mapping[mappingKey(pin)]);
       return Number.isInteger(physical) ? [{ unit: pin.unit, logical: pin.logical, physical, shared: pin.shared }] : [];
     });
+    // 手填的行：网表报告里没有的脚，用户自己写「脚名 + 脚号」
+    for (const row of draft.manual) {
+      const name = row.name.trim();
+      const physical = Number(row.physical);
+      if (!name || !Number.isInteger(physical)) continue;
+      const parsed = parseManualName(name);
+      mappings.push({ unit: parsed.unit, logical: parsed.logical, physical, shared: parsed.shared });
+    }
     const mapped = new Set(mappings.map((mapping) => mapping.physical));
     const bindings = Array.from({ length: pinCount }, (_, index) => index + 1)
       .filter((physical) => !mapped.has(physical))
@@ -111,13 +120,21 @@ export function PinProfilesDialog({ importState, projectId, focusKey, onSave, on
             const valid = isCardValid(part, draft);
             const pinCount = Number(draft.pinCount);
             const mapped = new Set(
-              part.logicalPins
-                .map((pin) => Number(draft.mapping[mappingKey(pin)]))
-                .filter((value) => Number.isInteger(value))
+              [
+                ...part.logicalPins.map((pin) => Number(draft.mapping[mappingKey(pin)])),
+                // 手填格里已经写了脚号（哪怕还没写名字）也算占了这个脚
+                ...draft.manual.map((row) => Number(row.physical))
+              ].filter((value) => Number.isInteger(value))
             );
             const spare = Number.isInteger(pinCount) && pinCount > 0
               ? Array.from({ length: pinCount }, (_, index) => index + 1).filter((physical) => !mapped.has(physical))
               : [];
+            // 手填格子 = 总脚数 - 报告里已有的脚数，一行不多一行不少
+            const blankCount = Math.max(0, (Number.isInteger(pinCount) ? pinCount : 0) - part.logicalPins.length);
+            const blankRows = Array.from(
+              { length: blankCount },
+              (_, index) => draft.manual[index] ?? { name: "", physical: "" }
+            );
 
             return (
               <article className="pin-card" key={part.key}>
@@ -139,24 +156,50 @@ export function PinProfilesDialog({ importState, projectId, focusKey, onSave, on
                     />
                   </label>
 
-                  {part.logicalPins.length > 0 && (
-                    <div className="pin-map">
-                      {part.logicalPins.map((pin) => (
-                        <label className="pin-map-row" key={mappingKey(pin)}>
-                          <span>{pinLabel(pin)}</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={pinCount || undefined}
-                            value={draft.mapping[mappingKey(pin)] ?? ""}
-                            onChange={(event) => updateDraft(part.key, {
-                              mapping: { ...draft.mapping, [mappingKey(pin)]: event.target.value }
-                            })}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  )}
+                  <div className="pin-map">
+                    {part.logicalPins.map((pin) => (
+                      <div className="pin-map-row is-manual" key={mappingKey(pin)}>
+                        <input className="pin-manual-name" type="text" value={pinLabel(pin)} readOnly tabIndex={-1} />
+                        <input
+                          className="pin-manual-name pin-manual-physical"
+                          type="number"
+                          min={1}
+                          max={pinCount || undefined}
+                          value={draft.mapping[mappingKey(pin)] ?? ""}
+                          onChange={(event) => updateDraft(part.key, {
+                            mapping: { ...draft.mapping, [mappingKey(pin)]: event.target.value }
+                          })}
+                        />
+                      </div>
+                    ))}
+
+                    {blankRows.map((row, index) => (
+                      <div className="pin-map-row is-manual" key={`manual-${index}`}>
+                        <input
+                          className="pin-manual-name"
+                          type="text"
+                          placeholder="脚名"
+                          value={row.name}
+                          onChange={(event) => updateDraft(part.key, {
+                            manual: blankRows.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, name: event.target.value } : item)
+                          })}
+                        />
+                        <input
+                          className="pin-manual-name pin-manual-physical"
+                          type="number"
+                          min={1}
+                          max={pinCount || undefined}
+                          placeholder="脚号"
+                          value={row.physical}
+                          onChange={(event) => updateDraft(part.key, {
+                            manual: blankRows.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, physical: event.target.value } : item)
+                          })}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
                 {spare.length > 0 && (
@@ -205,7 +248,8 @@ function seedDraft(part: PendingPart, projectId: string): Draft {
       mapping: Object.fromEntries(
         part.logicalPins.map((pin) => [mappingKey(pin), draft.mapping[mappingKey(pin)] ?? ""])
       ),
-      bindings: draft.bindings
+      bindings: draft.bindings,
+      manual: draft.manual ?? []
     };
   }
 
@@ -233,7 +277,26 @@ function seedDraft(part: PendingPart, projectId: string): Draft {
     }
   }
 
-  return { pinCount: pinCount ? String(pinCount) : "", mapping, bindings };
+  // 手填行数量固定为「总脚数 - 报告脚数」：已有 profile 里的名字先回填，其余留空
+  const totalPins = Number(pinCount) || 0;
+  const blankCount = Math.max(0, totalPins - part.logicalPins.length);
+  const usedPhysical = new Set(
+    Object.values(mapping).map(Number).filter((value) => Number.isInteger(value))
+  );
+  const manual: PinDraftManualRow[] = [];
+  for (const storedPin of stored?.pins ?? []) {
+    if (manual.length >= blankCount) break;
+    if (!storedPin.logical || usedPhysical.has(storedPin.physical)) continue;
+    manual.push({
+      name: storedPin.unit ? `${storedPin.unit}:${storedPin.logical}` : storedPin.logical,
+      physical: String(storedPin.physical)
+    });
+  }
+  while (manual.length < blankCount) {
+    manual.push({ name: "", physical: "" });
+  }
+
+  return { pinCount: pinCount ? String(pinCount) : "", mapping, bindings, manual };
 }
 
 function isCardValid(part: PendingPart, draft: Draft | undefined) {
@@ -251,12 +314,46 @@ function isCardValid(part: PendingPart, draft: Draft | undefined) {
     return false;
   }
 
-  const mapped = new Set(mappings.map((mapping) => mapping.physical));
+  // 手填行：有名字就必须有脚号；只填脚号、没填名字的行会被忽略（只用来占位）
+  const manualRows = draft.manual.filter((row) => row.name.trim());
+  const manualMappings = manualRows.map((row) => {
+    const name = row.name.trim();
+    const physical = Number(row.physical);
+    const parsed = parseManualName(name);
+    return { ...parsed, physical };
+  });
+  if (manualMappings.some((mapping) =>
+    !mapping.logical ||
+    !Number.isInteger(mapping.physical) ||
+    mapping.physical < 1 ||
+    mapping.physical > pinCount
+  )) {
+    return false;
+  }
+
+  const allMappings = [...mappings, ...manualMappings];
+  const physicalSet = new Set(allMappings.map((mapping) => mapping.physical));
+  if (physicalSet.size !== allMappings.length) return false;
+
+  // 同一个脚名不能指到两个物理脚上
+  const nameSet = new Set(allMappings.map((mapping) => `${(mapping.unit ?? "").toUpperCase()}|${mapping.logical.toUpperCase()}`));
+  if (nameSet.size !== allMappings.length) return false;
+
   const bindings = Object.entries(draft.bindings)
     .filter(([, net]) => Boolean(net))
     .map(([physical, net]) => ({ physical: Number(physical), net }));
 
-  return isDraftValid({ pinCount, mappings, bindings }) && mapped.size === mappings.length;
+  return isDraftValid({ pinCount, mappings: allMappings, bindings });
+}
+
+/** 手填的脚名支持 "A:OUT1" 这种单位前缀；VCC/GND 这类自动视作共享电源脚 */
+function parseManualName(raw: string): { logical: string; unit?: string; shared?: boolean } {
+  const text = raw.trim();
+  const match = /^([^:]+):(.+)$/.exec(text);
+  if (match) {
+    return { unit: match[1].trim(), logical: match[2].trim() };
+  }
+  return { logical: text, shared: isSharedPowerPinName(text) || undefined };
 }
 
 function mappingKey(pin: PendingLogicalPin) {
