@@ -2,10 +2,10 @@
 // 发版流程：把新的 zip 放进 public/downloads/，重新 build（dev 下会自动刷新）。
 export const downloadArtifact = {
   "available": true,
-  "fileName": "protoroute3d.zip",
-  "url": "/downloads/protoroute3d.zip",
-  "size": "约 136 MB",
-  "version": "",
+  "fileName": "protoroute3d_2026_11_28.zip",
+  "url": "/downloads/protoroute3d_2026_11_28.zip",
+  "size": "约 137 MB",
+  "version": "2026.11.28",
   "releasedAt": "2026-11",
-  "generatedAt": "2026-11-25T03:45:36.459Z"
+  "generatedAt": "2026-11-29T15:50:26.747Z"
 } as const;
